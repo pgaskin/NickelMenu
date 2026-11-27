@@ -10,6 +10,9 @@ compile_commands.json
 /Kobo.tgz
 /src/libnm.so
 /src/*.d
+/res/doc.rcc
+/res/doc.rcc.o
+/res/doc.rcc.d
 /src/action.o
 /src/action_c.o
 /src/config.o
