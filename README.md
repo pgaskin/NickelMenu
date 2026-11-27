@@ -27,4 +27,8 @@ docker run --rm -u "$(id -u):$(id -g)" -v "$PWD:/work" -w /work \
   make VERSION="$(git describe --tags --always --dirty)" all strip kobo
 ```
 
+## Integration Testing
+
+See [`test/kfw/README.md`](./test/kfw/README.md) for running the `kfw` emulator integration test suite on Kobo OS 6.0.
+
 <!-- TODO: a lot more stuff -->

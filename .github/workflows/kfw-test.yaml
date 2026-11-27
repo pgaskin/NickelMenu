@@ -1,0 +1,63 @@
+name: KFW Integration Test (Manual)
+
+# Manual dispatch only — never schedule on cron (kfw sync queries Kobo's update API).
+on:
+  workflow_dispatch:
+    inputs:
+      fw:
+        description: 'Target Kobo OS 6.0 firmware version'
+        default: '6.0.279225'
+        required: true
+      fat:
+        description: 'Use FAT32 user partition emulation (FAT=1)'
+        type: boolean
+        default: true
+
+jobs:
+  kfw-test:
+    name: kfw integration test (Kobo OS 6.0)
+    runs-on: ubuntu-latest
+    steps:
+    - name: Checkout NickelMenu
+      uses: actions/checkout@v6
+      with:
+        submodules: true
+        fetch-depth: 0
+    - name: Detect version
+      id: ver
+      run: echo "version=$(git describe --tags --always --dirty)" >> "$GITHUB_OUTPUT"
+    - name: Build Kobo.tgz (Qt 6)
+      run: |
+        docker run --rm \
+          -u "$(id -u):$(id -g)" \
+          -v "$PWD:/work" -w /work \
+          ghcr.io/nicoverbruggen/kobuild:nickel-qt6@sha256:0e9ff2d3afe09f963031204e53184bcafeeac5e0a47deb157b192db1438d557c \
+          make VERSION="${{ steps.ver.outputs.version }}" clean all strip kobo
+    - name: Setup QEMU ARM binfmt
+      uses: docker/setup-qemu-action@v3
+      with:
+        platforms: arm
+    - name: Checkout kfw
+      run: git clone --depth 1 https://github.com/wolffshots/kfw.git /tmp/kfw
+    - name: Setup Go
+      uses: actions/setup-go@v6
+      with:
+        go-version-file: /tmp/kfw/tools/go.mod
+    - name: Build kfw
+      run: go -C /tmp/kfw/tools build -o .. ./kfw
+    - name: Sync firmware index
+      working-directory: /tmp/kfw
+      run: ./kfw sync
+    - name: Run NickelMenu kfw integration test
+      env:
+        KFW: /tmp/kfw/kfw
+        FW: ${{ inputs.fw }}
+        FAT: ${{ inputs.fat && '1' || '0' }}
+      run: sh test/kfw/integration-test.sh
+    - name: Upload VM screenshots
+      if: always()
+      uses: actions/upload-artifact@v5
+      with:
+        name: kfw-screenshots
+        path: /tmp/kfw/vm/nm-qt6/*.png
+        if-no-files-found: ignore
