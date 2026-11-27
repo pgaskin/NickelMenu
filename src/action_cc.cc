@@ -1,6 +1,7 @@
 #include <QApplication>
 #include <QProcess>
 #include <QScreen>
+#include <QSharedPointer>
 #include <QShowEvent>
 #include <QString>
 #include <QStringList>
@@ -11,6 +12,7 @@
 #include <QKeyEvent>
 
 #include <initializer_list>
+#include <memory>
 
 #include <alloca.h>
 #include <dlfcn.h>
@@ -94,10 +96,9 @@ Device* get_Device_getCurrentDevice() {
 SettingsSymbols prepare_Settings_symbols() {
     SettingsSymbols symbols{};
 
-    //libnickel 4.6 * _ZN8SettingsC2ERK6Deviceb _ZN8SettingsC2ERK6Device
+    //libnickel 4.20.14601 * _ZN8SettingsC2ERK6Deviceb
     NM_ACT_SYM(symbols.Settings_Settings, "_ZN8SettingsC2ERK6Deviceb");
-    NM_ACT_SYM(symbols.Settings_SettingsLegacy, "_ZN8SettingsC2ERK6Device");
-    NM_CHECK(SettingsSymbols{}, symbols.Settings_Settings || symbols.Settings_SettingsLegacy, "could not dlsym Settings constructor (new and/or old)");
+    NM_CHECK(SettingsSymbols{}, symbols.Settings_Settings, "could not dlsym Settings constructor");
 
     //libnickel 4.6 * _ZN8SettingsD2Ev
     NM_ACT_SYM(symbols.Settings_SettingsD, "_ZN8SettingsD2Ev");
@@ -183,17 +184,13 @@ NM_ACTION_(nickel_open) {
         else if (!strcmp(arg2, "authors"))  sym_f = "_ZN15LibraryNavMixin11showAuthorsEv";             //libnickel 4.6 * _ZN15LibraryNavMixin11showAuthorsEv
         else if (!strcmp(arg2, "series"))   sym_f = "_ZN15LibraryNavMixin10showSeriesEv";              //libnickel 4.20.14601 * _ZN15LibraryNavMixin10showSeriesEv
         else if (!strcmp(arg2, "shelves"))  sym_f = "_ZN15LibraryNavMixin11showShelvesEv";             //libnickel 4.6 * _ZN15LibraryNavMixin11showShelvesEv
-        else if (!strcmp(arg2, "pocket"))   sym_f = "_ZN15LibraryNavMixin17showPocketLibraryEv";       //libnickel 4.6 4.38.23171 _ZN15LibraryNavMixin17showPocketLibraryEv
-                                                                                                              //libnickel 4.39 4.42.23296 _ZN15LibraryNavMixin17showPocketLibraryEv
         else if (!strcmp(arg2, "instapaper")) sym_f = "_ZN15LibraryNavMixin21showInstapaperLibraryEv"; //libnickel 4.43.23418 * _ZN15LibraryNavMixin21showInstapaperLibraryEv
-        else if (!strcmp(arg2, "dropbox"))  sym_f = "_ZN15LibraryNavMixin11showDropboxEv";             //libnickel 4.18.13737 4.22.15268 _ZN15LibraryNavMixin11showDropboxEv
     } else if (!strcmp(arg1, "reading_life")) {
         sym_c = "_ZN19ReadingLifeNavMixinC1Ev"; //libnickel 4.6 * _ZN19ReadingLifeNavMixinC1Ev
         sym_d = "_ZN19ReadingLifeNavMixinD1Ev"; //libnickel 4.6 * _ZN19ReadingLifeNavMixinD1Ev
 
         if      (!strcmp(arg2, "reading_life")) sym_f = "_ZN19ReadingLifeNavMixin14chooseActivityEv"; //libnickel 4.6 * _ZN19ReadingLifeNavMixin14chooseActivityEv
         else if (!strcmp(arg2, "stats"))        sym_f = "_ZN19ReadingLifeNavMixin5statsEv";           //libnickel 4.6 * _ZN19ReadingLifeNavMixin5statsEv
-        else if (!strcmp(arg2, "awards"))       sym_f = "_ZN19ReadingLifeNavMixin6awardsEv";          //libnickel 4.6 4.38.21908 _ZN19ReadingLifeNavMixin6awardsEv
         else if (!strcmp(arg2, "words"))        sym_f = "_ZN19ReadingLifeNavMixin7myWordsEv";         //libnickel 4.6 * _ZN19ReadingLifeNavMixin7myWordsEv
     } else if (!strcmp(arg1, "store")) {
         sym_c = "_ZN13StoreNavMixinC1Ev"; //libnickel 4.6 * _ZN13StoreNavMixinC1Ev
@@ -454,21 +451,8 @@ NM_ACTION_(nickel_setting) {
 }
 
 NM_ACTION_(nickel_extras) {
-    const char* mimetype;
-    if (strchr(arg, '/'))                   mimetype = arg;
-    else if (!strcmp(arg, "unblock_it"))    mimetype = "application/x-games-RushHour";
-    else if (!strcmp(arg, "sketch_pad"))    mimetype = "application/x-games-Scribble";
-    else if (!strcmp(arg, "solitaire"))     mimetype = "application/x-games-Solitaire";
-    else if (!strcmp(arg, "sudoku"))        mimetype = "application/x-games-Sudoku";
-    else if (!strcmp(arg, "word_scramble")) mimetype = "application/x-games-Boggle";
-    else NM_ERR_RET(nullptr, "unknown beta feature name or plugin mimetype '%s'", arg);
-
-    //libnickel 4.6 * _ZN18ExtrasPluginLoader10loadPluginEPKc
-    void (*ExtrasPluginLoader_loadPlugin)(const char*);
-    NM_ACT_XSYM(ExtrasPluginLoader_loadPlugin, "_ZN18ExtrasPluginLoader10loadPluginEPKc", "could not dlsym ExtrasPluginLoader::loadPlugin");
-    ExtrasPluginLoader_loadPlugin(mimetype);
-
-    return nm_action_result_silent();
+    (void) arg;
+    NM_ERR_RET(nullptr, "nickel_extras is not supported on firmware 6.0+");
 }
 
 NM_ACTION_(nickel_browser) {
@@ -508,49 +492,35 @@ NM_ACTION_(nickel_browser) {
 
     NM_LOG("web browser '%s' (modal=%d, url='%s', css='%s')", arg, modal, url->isValid() ? qPrintable(url->toString()) : "(home)", qPrintable(*css));
 
-    //libnickel 4.6 * _ZN22BrowserWorkflowManager14sharedInstanceEv _ZN22BrowserWorkflowManagerC1EP7QObject
-    BrowserWorkflowManager *(*BrowserWorkflowManager_sharedInstance)();
-    void (*BrowserWorkflowManager_BrowserWorkflowManager)(BrowserWorkflowManager*, QObject*); // 4.11.11911+
-    NM_ACT_SYM(BrowserWorkflowManager_sharedInstance, "_ZN22BrowserWorkflowManager14sharedInstanceEv");
-    NM_ACT_SYM(BrowserWorkflowManager_BrowserWorkflowManager, "_ZN22BrowserWorkflowManagerC1EP7QObject");
-    NM_CHECK(nullptr, BrowserWorkflowManager_sharedInstance || BrowserWorkflowManager_BrowserWorkflowManager, "could not dlsym BrowserWorkflowManager constructor (4.11.11911+) or sharedInstance");
+    //libnickel 4.11.11911 * _ZN22BrowserWorkflowManagerC1EP7QObject
+    void (*BrowserWorkflowManager_BrowserWorkflowManager)(BrowserWorkflowManager*, QObject*);
+    NM_ACT_XSYM(BrowserWorkflowManager_BrowserWorkflowManager, "_ZN22BrowserWorkflowManagerC1EP7QObject", "could not dlsym BrowserWorkflowManager constructor");
 
-    //libnickel 4.6 * _ZN22BrowserWorkflowManager11openBrowserEbRK4QUrlRK7QString
-    void (*BrowserWorkflowManager_openBrowser)(BrowserWorkflowManager*, bool, QUrl*, QString*); // the bool is whether to open it as a modal, the QUrl is the URL to load(if !QUrl::isValid(), it loads the homepage), the string is CSS to inject
-    NM_ACT_XSYM(BrowserWorkflowManager_openBrowser, "_ZN22BrowserWorkflowManager11openBrowserEbRK4QUrlRK7QString", "could not dlsym BrowserWorkflowManager::openBrowser");
+    //libnickel 6.0 * _ZN22BrowserWorkflowManager11openBrowserEbRK4QUrlRK7QStringb
+    void (*BrowserWorkflowManager_openBrowser)(BrowserWorkflowManager*, bool, QUrl*, QString*, bool); // the first bool is whether to open it as a modal, the QUrl is the URL to load (if !QUrl::isValid(), it loads the homepage), the string is CSS to inject
+    NM_ACT_XSYM(BrowserWorkflowManager_openBrowser, "_ZN22BrowserWorkflowManager11openBrowserEbRK4QUrlRK7QStringb", "could not dlsym BrowserWorkflowManager::openBrowser");
 
     // note: everything must be on the heap since if it isn't connected, it
     //       passes it as-is to the connected signal, which will be used
     //       after this action returns.
 
-    BrowserWorkflowManager *bwm;
+    BrowserWorkflowManager *bwm = calloc(1, 128);
+    NM_CHECK(nullptr, bwm, "could not allocate memory for BrowserWorkflowManager");
+    BrowserWorkflowManager_BrowserWorkflowManager(bwm, nullptr);
 
-    if (BrowserWorkflowManager_BrowserWorkflowManager) {
-        bwm = calloc(1, 128); // as of 4.20.14622, it's actually 20 bytes, but we're going to stay on the safe side
-        NM_CHECK(nullptr, bwm, "could not allocate memory for BrowserWorkflowManager");
-        BrowserWorkflowManager_BrowserWorkflowManager(bwm, nullptr);
-    } else {
-        bwm = BrowserWorkflowManager_sharedInstance();
-        NM_CHECK(nullptr, bwm, "could not get shared browser workflow manager pointer");
-    }
-
-    BrowserWorkflowManager_openBrowser(bwm, modal, url, css);
+    BrowserWorkflowManager_openBrowser(bwm, modal, url, css, false);
 
     return nm_action_result_silent();
 }
 
 NM_ACTION_(nickel_misc) {
     if (!strcmp(arg, "home")) {
-        //libnickel 4.6 * _ZN19StatusBarController4homeEv _ZN17MainNavController4homeEv
-        void (*StatusBarController_home)(void*);
+        //libnickel 4.23.15505 * _ZN17MainNavController4homeEv
         void (*MainNavController_home)(void*);
+        NM_ACT_XSYM(MainNavController_home, "_ZN17MainNavController4homeEv", "could not dlsym MainNavController::home");
 
-        NM_ACT_SYM(StatusBarController_home, "_ZN19StatusBarController4homeEv");
-        NM_ACT_SYM(MainNavController_home, "_ZN17MainNavController4homeEv");
-        NM_CHECK(nullptr, StatusBarController_home || MainNavController_home, "could not dlsym StatusBarController::home (pre-4.23.15505) or MainNavController::home (4.23.15505+)");
-
-        // technically, we need an instance, but it isn't used so it doesn't matter (and if it does crash, we can fix it later as it's not critical) as of 15505
-        (StatusBarController_home ?: MainNavController_home)(nullptr);
+        // technically, we need an instance, but it isn't used so it doesn't matter
+        MainNavController_home(nullptr);
     } else if (!strcmp(arg, "rescan_books")) {
         //libnickel 4.13.12638 * _ZN19PlugWorkflowManager14sharedInstanceEv
         PlugWorkflowManager *(*PlugWorkflowManager_sharedInstance)();
@@ -942,24 +912,29 @@ NM_ACTION_(nickel_bluetooth) {
     uint (*BluetoothManager_up)(BluetoothManager *);
     NM_ACT_XSYM(BluetoothManager_up, "_ZNK16BluetoothManager2upEv", "could not dlsym BluetoothManager::up");
 
-    //libnickel 4.34.20097 * _ZN16BluetoothManager13requestTurnOnEv _ZN16BluetoothManager2onEv
-    void (*BluetoothManager_on)(BluetoothManager *);
-    void (*BluetoothManager_onLegacy)(BluetoothManager *);
-    NM_ACT_SYM(BluetoothManager_on, "_ZN16BluetoothManager13requestTurnOnEv");
-    NM_ACT_SYM(BluetoothManager_onLegacy, "_ZN16BluetoothManager2onEv");
-    NM_CHECK(nullptr, BluetoothManager_on || BluetoothManager_onLegacy, "could not dlsym BluetoothManager::requestTurnOn");
-
     //libnickel 4.34.20097 * _ZN16BluetoothManager4scanEv
     void (*BluetoothManager_scan)(BluetoothManager *);
-    NM_ACT_XSYM(BluetoothManager_scan, "_ZN16BluetoothManager4scanEv", "could not dlsym BluetoothManager::BluetoothManager::scanEv");
+    NM_ACT_XSYM(BluetoothManager_scan, "_ZN16BluetoothManager4scanEv", "could not dlsym BluetoothManager::scan");
 
     //libnickel 4.34.20097 * _ZN16BluetoothManager8stopScanEv
     void (*BluetoothManager_stopScan)(BluetoothManager *);
     NM_ACT_XSYM(BluetoothManager_stopScan, "_ZN16BluetoothManager8stopScanEv", "could not dlsym BluetoothManager::stopScan");
 
-    //libnickel 4.34.20097 * _ZN16BluetoothManager3offEv
-    void (*BluetoothManager_off)(BluetoothManager *);
-    NM_ACT_XSYM(BluetoothManager_off, "_ZN16BluetoothManager3offEv", "could not dlsym BluetoothManager::off");
+    struct ServiceLocator;
+    struct IBluetoothService;
+    struct BluetoothService;
+
+    std::shared_ptr<ServiceLocator> (*ServiceLocator_sharedInstance)();
+    NM_ACT_XSYM(ServiceLocator_sharedInstance, "_ZN14ServiceLocator14sharedInstanceEv", "could not dlsym ServiceLocator::sharedInstance");
+
+    QSharedPointer<IBluetoothService> (*ServiceLocator_getBluetoothService)(const ServiceLocator *);
+    NM_ACT_XSYM(ServiceLocator_getBluetoothService, "_ZNK14ServiceLocator10getServiceI17IBluetoothServiceEEDTcldtcl7declvalIS_EE7resolveIT_EscPS2_LDnEEEv", "could not dlsym ServiceLocator::getService<IBluetoothService>");
+
+    void (*BluetoothService_requestTurnOn)(BluetoothService *);
+    NM_ACT_XSYM(BluetoothService_requestTurnOn, "_ZN16BluetoothService13requestTurnOnEv", "could not dlsym BluetoothService::requestTurnOn");
+
+    void (*BluetoothService_turnOff)(BluetoothService *);
+    NM_ACT_XSYM(BluetoothService_turnOff, "_ZN16BluetoothService7turnOffEv", "could not dlsym BluetoothService::turnOff");
 
     BluetoothManager *btm = BluetoothManager_sharedInstance();
     NM_CHECK(nullptr, btm, "could not get shared bluetooth manager pointer");
@@ -968,21 +943,27 @@ NM_ACTION_(nickel_bluetooth) {
     if (action & TOGGLE)
         action = (action & ~TOGGLE) | (isUp ? DISABLE : ENABLE);
 
-     switch (action) {
+    switch (action) {
         case CHECK:
             return nm_action_result_toast("Bluetooth is %s.", isUp ? "on" : "off");
-        case ENABLE:
-            if (BluetoothManager_on) {
-                BluetoothManager_on(btm);
-            } else if (BluetoothManager_onLegacy) {
-                BluetoothManager_onLegacy(btm);
-            }
+        case ENABLE: {
+            auto sl = ServiceLocator_sharedInstance();
+            NM_CHECK(nullptr, sl, "could not get ServiceLocator instance");
+            auto bts = ServiceLocator_getBluetoothService(sl.get());
+            NM_CHECK(nullptr, bts, "could not get IBluetoothService instance");
+            BluetoothService_requestTurnOn(reinterpret_cast<BluetoothService *>(bts.data()));
             BluetoothManager_scan(btm);
             return nm_action_result_toast("Bluetooth turned on.");
-        case DISABLE:
+        }
+        case DISABLE: {
+            auto sl = ServiceLocator_sharedInstance();
+            NM_CHECK(nullptr, sl, "could not get ServiceLocator instance");
+            auto bts = ServiceLocator_getBluetoothService(sl.get());
+            NM_CHECK(nullptr, bts, "could not get IBluetoothService instance");
             BluetoothManager_stopScan(btm);
-            BluetoothManager_off(btm);
+            BluetoothService_turnOff(reinterpret_cast<BluetoothService *>(bts.data()));
             return nm_action_result_toast("Bluetooth turned off.");
+        }
         case SCAN:
             BluetoothManager_scan(btm);
             return nm_action_result_toast("Bluetooth scan initiated.");
