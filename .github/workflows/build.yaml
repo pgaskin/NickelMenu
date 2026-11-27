@@ -7,20 +7,26 @@ on:
 
 jobs:
   build:
-    name: NickelMenu
+    name: NickelMenu (Qt 6)
     runs-on: ubuntu-latest
     steps:
     - name: Checkout
       uses: actions/checkout@v6
       with:
         submodules: true
-    - name: Build
-      uses: docker://ghcr.io/pgaskin/nickeltc:1.0
-      with:
-        entrypoint: make
-        args: all koboroot
+        fetch-depth: 0
+    - name: Detect version
+      id: ver
+      run: echo "version=$(git describe --tags --always --dirty)" >> "$GITHUB_OUTPUT"
+    - name: Build Kobo.tgz (Qt 6)
+      run: |
+        docker run --rm \
+          -u "$(id -u):$(id -g)" \
+          -v "$PWD:/work" -w /work \
+          ghcr.io/nicoverbruggen/kobuild:nickel-qt6@sha256:0e9ff2d3afe09f963031204e53184bcafeeac5e0a47deb157b192db1438d557c \
+          make VERSION="${{ steps.ver.outputs.version }}" clean all strip kobo
     - name: Upload
       uses: actions/upload-artifact@v5
       with:
         name: NickelMenu
-        path: KoboRoot.tgz
+        path: Kobo.tgz
