@@ -17,24 +17,26 @@ permissions:
 
 jobs:
   build:
-    name: NickelMenu
+    name: NickelMenu (Qt 6)
     runs-on: ubuntu-latest
-    container: ghcr.io/pgaskin/nickeltc:1.0
     steps:
     - name: Checkout
       uses: actions/checkout@v6
       with:
         submodules: true
-    - name: Build
-      uses: docker://ghcr.io/pgaskin/nickeltc:1.0
-      with:
-        entrypoint: make
-        args: all koboroot
+        ref: ${{ inputs.target_commitish }}
+    - name: Build Kobo.tgz (Qt 6)
+      run: |
+        docker run --rm \
+          -u "$(id -u):$(id -g)" \
+          -v "$PWD:/work" -w /work \
+          ghcr.io/nicoverbruggen/kobuild:nickel-qt6@sha256:0e9ff2d3afe09f963031204e53184bcafeeac5e0a47deb157b192db1438d557c \
+          make VERSION="${{ inputs.tag_name }}" clean all strip kobo
     - name: Attest
       uses: actions/attest-build-provenance@v3
       with:
         subject-path: |
-          KoboRoot.tgz
+          Kobo.tgz
     - name: Create draft release
       uses: actions/github-script@v8
       id: draft_release
@@ -59,6 +61,6 @@ jobs:
             owner: context.repo.owner,
             repo: context.repo.repo,
             release_id: '${{steps.draft_release.outputs.id}}',
-            name: 'KoboRoot.tgz',
-            data: await readFile(`KoboRoot.tgz`),
+            name: 'Kobo.tgz',
+            data: await readFile(`Kobo.tgz`),
           })
