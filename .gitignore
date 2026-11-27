@@ -7,8 +7,9 @@
 .clangd/
 .cache/
 compile_commands.json
-/KoboRoot.tgz
+/Kobo.tgz
 /src/libnm.so
+/src/*.d
 /src/action.o
 /src/action_c.o
 /src/config.o
