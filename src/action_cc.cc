@@ -746,17 +746,6 @@ NM_ACTION_(nickel_orientation) {
     // correct for the forseeable future and should be relevant for all
     // supported versions (4.13.12638+).
 
-    // Prevent the sensor (if active) from changing to a different orientation
-    // behind our backs.
-    //
-    // Without this, the orientation sensor may override our orientation if the
-    // sensor is in auto mode, and may invert our orientation if the sensor is
-    // in portrait/landscape mode. This would happen the moment the sensor
-    // reading is updated, which would be essentially instantly if the device
-    // isn't on a perfectly still surface.
-
-    QGuiApplication::primaryScreen()->setOrientationUpdateMask(o);
-
     // Set the current locked orientation to the new one to ensure our new
     // orientation will be allowed.
     //

@@ -36,7 +36,8 @@ nm_menu_item_t **nm_generator_do(nm_generator_t *gen, size_t *sz_out) {
         items[0]->lbl = strdup("Generator error");
         items[0]->action = calloc(1, sizeof(nm_menu_action_t));
         items[0]->action->act = NM_ACTION(dbg_msg);
-        asprintf(&items[0]->action->arg, "%s: %s", gen->desc, err);
+        if (asprintf(&items[0]->action->arg, "%s: %s", gen->desc, err) < 0)
+            items[0]->action->arg = NULL;
         items[0]->action->on_failure = true;
         items[0]->action->on_success = true;
     }
