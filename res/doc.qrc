@@ -1,0 +1,5 @@
+<RCC>
+  <qresource prefix="/nm">
+    <file>doc</file>
+  </qresource>
+</RCC>

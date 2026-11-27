@@ -1,5 +1,6 @@
 #include <QAction>
 #include <QCoreApplication>
+#include <QDir>
 #include <QFile>
 #include <QLayout>
 #include <QMenu>
@@ -185,12 +186,50 @@ static void nm_menu_item_do(nm_menu_item_t *it, nm_argtransform_t argtransform, 
 // _nm_menu_inject handles the QMenu::aboutToShow signal and injects menu items.
 static void _nm_menu_inject(void *nmc, QMenu *menu, nm_menu_location_t loc, int at);
 
+extern int qInitResources();
+
+static void nm_provision_doc() {
+    // nm_init() runs from NickelHook's nh_init() constructor before
+    // res/doc.rcc.o's static initializer in .init_array, so register the
+    // embedded resource explicitly here (qRegisterResourceData() deduplicates
+    // the later automatic call).
+    qInitResources();
+    QFile src(QStringLiteral(":/nm/doc"));
+    if (!src.open(QIODevice::ReadOnly)) {
+        NM_LOG("doc: warning: could not open embedded resource :/nm/doc");
+        return;
+    }
+    QByteArray desired = src.readAll();
+
+    QDir().mkpath(QStringLiteral(NM_CONFIG_DIR));
+
+    QFile dst(QStringLiteral(NM_CONFIG_DIR "/doc"));
+    if (dst.exists() && dst.size() == desired.size() && dst.open(QIODevice::ReadOnly)) {
+        QByteArray existing = dst.readAll();
+        dst.close();
+        if (existing == desired)
+            return;
+    }
+
+    if (!dst.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+        NM_LOG("doc: warning: could not write %s/doc: %s", NM_CONFIG_DIR, qPrintable(dst.errorString()));
+        return;
+    }
+    if (dst.write(desired) != desired.size())
+        NM_LOG("doc: warning: short write to %s/doc", NM_CONFIG_DIR);
+    else
+        NM_LOG("doc: provisioned %s/doc (%d bytes)", NM_CONFIG_DIR, static_cast<int>(desired.size()));
+    dst.close();
+}
+
 static int nm_init() {
     #ifdef NM_UNINSTALL_CONFIGDIR
     NM_LOG("feature: NM_UNINSTALL_CONFIGDIR: true");
     #else
     NM_LOG("feature: NM_UNINSTALL_CONFIGDIR: false");
     #endif
+
+    nm_provision_doc();
 
     NM_LOG("updating config");
 
