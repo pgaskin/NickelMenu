@@ -1,0 +1,10 @@
+# NickelMenu kfw integration test fixture (Kobo OS 6.0)
+# Covers main, reader, library, and selection menu locations and actions.
+menu_item :main      :Toast Test      :dbg_toast          :NickelMenu OK
+menu_item :main      :Invert Screen   :nickel_setting     :toggle :invert
+menu_item :main      :Bluetooth Check :nickel_bluetooth   :check
+menu_item :main      :Browser         :nickel_browser     :modal
+menu_item :main      :Home            :nickel_misc        :home
+menu_item :library   :Books All       :nickel_open        :library :all
+menu_item :reader    :Toggle Dark     :nickel_setting     :toggle :dark_mode
+menu_item :selection :Show Selection  :dbg_toast          :Selected {1|S|}
