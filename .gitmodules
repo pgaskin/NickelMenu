@@ -2,3 +2,7 @@
 	path = NickelHook
 	url = https://github.com/pgaskin/NickelHook.git
 	branch = master
+[submodule "tools"]
+	path = tools
+	url = https://github.com/VTWoods/KoboAgentTools.git
+	branch = main

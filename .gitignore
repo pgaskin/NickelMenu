@@ -23,3 +23,8 @@ compile_commands.json
 /src/action_cc.o
 /src/nickelmenu.o
 test.syms
+/.env
+/tools/__pycache__/
+/.test-runs/
+/shots/
+/backups/
