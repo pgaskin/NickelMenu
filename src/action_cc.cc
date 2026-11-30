@@ -6,10 +6,10 @@
 #include <QString>
 #include <QStringList>
 #include <QTextDocument>
+#include <QTimer>
 #include <QUrl>
 #include <QVariant>
 #include <QWidget>
-#include <QKeyEvent>
 
 #include <initializer_list>
 #include <memory>
@@ -983,79 +983,37 @@ NM_ACTION_(nickel_screenshot) {
     else
         NM_ERR_RET(nullptr, "unknown nickel_screenshot action '%s'", arg);
 
-    QObject* app = nullptr;
-    QKeyEvent* press = nullptr;
-    QKeyEvent* release = nullptr;
-
-    #define vtable_ptr(x) *reinterpret_cast<void**&>(x)
-    #define vtable_target(x) reinterpret_cast<void*>(reinterpret_cast<uintptr_t>(x)+8)
-
-    // Prepare Settings symbols
-    SettingsSymbols settings_syms = prepare_Settings_symbols();
-    auto Settings_Settings = settings_syms.Settings_Settings;
-    auto Settings_SettingsLegacy = settings_syms.Settings_SettingsLegacy;
-    auto Settings_SettingsD = settings_syms.Settings_SettingsD;
-    auto Settings_getSetting = settings_syms.Settings_getSetting;
-    auto Settings_saveSetting = settings_syms.Settings_saveSetting;
-
-    Device *dev = get_Device_getCurrentDevice();
-    Settings *settings = alloca(128); // way larger than it is, but better to be safe
-    if (Settings_Settings)
-        Settings_Settings(settings, dev, false);
-    else if (Settings_SettingsLegacy)
-        Settings_SettingsLegacy(settings, dev);
-
-    QVariant v1;
-
-    //libnickel 4.6 * _ZTV15FeatureSettings
-    void *FeatureSettings_vtable = dlsym(RTLD_DEFAULT, "_ZTV15FeatureSettings");
-    NM_CHECK(nullptr, FeatureSettings_vtable, "could not dlsym the vtable for FeatureSettings");
-    vtable_ptr(settings) = vtable_target(FeatureSettings_vtable);
-
-    QString screenshot_key = QStringLiteral("Screenshots");
-    bool org_screenshot_enabled = false;
-
     switch (action) {
-        case CAPTURE:
-            // Pressing the Power button on Kobo is the same as pressing the Escape key on keyboard
-            // So to take screenshot, we just need to:
-            // 1. Enable the "Screenshots" feature
-            // 2. Send an "Escape" KeyEvent to the QApplication instance
+        case CAPTURE: {
+            // Call Nickel's ScreenshotMaker directly (the same class PowerKeyFilter
+            // uses when FeatureSettings.Screenshots is enabled), avoiding both
+            // mutating Kobo eReader.conf and synthesizing Qt::Key_Escape through
+            // Nickel3Application::notify(app, nullptr, event) which crashes on Qt 6.
+            struct ScreenshotMaker;
 
-            // Get Nickel::Application->notify()
-            //libnickel 4.6 * _ZN18Nickel3Application6notifyEP7QObjectP6QEvent
-            int (*AppNotify)(void* app, void* receiver, void* event);
-            NM_ACT_XSYM(AppNotify, "_ZN18Nickel3Application6notifyEP7QObjectP6QEvent", "could not dlsym Nickel::Application->notify()");
+            //libnickel 6.0 * _ZN15ScreenshotMakerC1Ev
+            void (*ScreenshotMaker_ctor)(ScreenshotMaker *);
+            NM_ACT_XSYM(ScreenshotMaker_ctor, "_ZN15ScreenshotMakerC1Ev", "could not dlsym ScreenshotMaker::ScreenshotMaker");
 
-            app = QApplication::instance();
+            //libnickel 6.0 * _ZN15ScreenshotMaker17saveCurrentScreenEv
+            void (*ScreenshotMaker_saveCurrentScreen)(ScreenshotMaker *);
+            NM_ACT_XSYM(ScreenshotMaker_saveCurrentScreen, "_ZN15ScreenshotMaker17saveCurrentScreenEv", "could not dlsym ScreenshotMaker::saveCurrentScreen");
 
-            // Get the original state of the "Screenshots" setting
-            v1 = Settings_getSetting(settings, screenshot_key, QVariant(false));
-            vtable_ptr(settings) = vtable_target(FeatureSettings_vtable);
-            org_screenshot_enabled = v1.toBool();
-
-            // If it's not enabled => temporary set it to True
-            if (!org_screenshot_enabled) {
-                Settings_saveSetting(settings, screenshot_key, QVariant(true), false);
-                vtable_ptr(settings) = vtable_target(FeatureSettings_vtable);
-            }
-
-            // Send the "Escape" KeyEvent
-            press = new QKeyEvent(QEvent::KeyPress, Qt::Key_Escape, Qt::NoModifier);
-            release = new QKeyEvent(QEvent::KeyRelease, Qt::Key_Escape, Qt::NoModifier);
-            AppNotify(app, nullptr, press);
-            AppNotify(app, nullptr, release);
-
-            // Restore "Screenshots" setting if it was previously disabled
-            if (!org_screenshot_enabled) {
-                Settings_saveSetting(settings, screenshot_key, QVariant(false), false);
-                vtable_ptr(settings) = vtable_target(FeatureSettings_vtable);
-            }
-
-            // Deconstruct Settings
-            Settings_SettingsD(settings);
+            // Defer onto a fresh event-loop turn so the closing NickelTouchMenu's
+            // triggered() signal unwinds and its deleteLater()/repaint finish cleanly
+            // before grabbing the screen (calling processEvents() inside the menu
+            // slot deletes the menu underneath the active signal emission).
+            QTimer::singleShot(100, QCoreApplication::instance(), [ScreenshotMaker_ctor, ScreenshotMaker_saveCurrentScreen]() {
+                // ScreenshotMaker is a trivial 4-byte struct { int counter; } with no destructor;
+                // over-allocate on the stack for safety across minor revisions.
+                alignas(8) unsigned char sm_buf[64] = {0};
+                auto *sm = reinterpret_cast<ScreenshotMaker *>(sm_buf);
+                ScreenshotMaker_ctor(sm);
+                ScreenshotMaker_saveCurrentScreen(sm);
+            });
 
             return nm_action_result_silent();
+        }
         default:
             NM_ERR_RET(nullptr, "unknown nickel_screenshot action '%s'", arg);
             break;
