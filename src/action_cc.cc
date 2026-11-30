@@ -908,10 +908,6 @@ NM_ACTION_(nickel_bluetooth) {
     BluetoothManager *(*BluetoothManager_sharedInstance)();
     NM_ACT_XSYM(BluetoothManager_sharedInstance, "_ZN16BluetoothManager14sharedInstanceEv", "could not dlsym BluetoothManager::sharedInstance");
 
-    //libnickel 4.34.20097 * _ZNK16BluetoothManager2upEv
-    uint (*BluetoothManager_up)(BluetoothManager *);
-    NM_ACT_XSYM(BluetoothManager_up, "_ZNK16BluetoothManager2upEv", "could not dlsym BluetoothManager::up");
-
     //libnickel 4.34.20097 * _ZN16BluetoothManager4scanEv
     void (*BluetoothManager_scan)(BluetoothManager *);
     NM_ACT_XSYM(BluetoothManager_scan, "_ZN16BluetoothManager4scanEv", "could not dlsym BluetoothManager::scan");
@@ -924,46 +920,62 @@ NM_ACTION_(nickel_bluetooth) {
     struct IBluetoothService;
     struct BluetoothService;
 
+    //libnickel 6.0 * _ZN14ServiceLocator14sharedInstanceEv
     std::shared_ptr<ServiceLocator> (*ServiceLocator_sharedInstance)();
     NM_ACT_XSYM(ServiceLocator_sharedInstance, "_ZN14ServiceLocator14sharedInstanceEv", "could not dlsym ServiceLocator::sharedInstance");
 
+    //libnickel 6.0 * _ZNK14ServiceLocator10getServiceI17IBluetoothServiceEEDTcldtcl7declvalIS_EE7resolveIT_EscPS2_LDnEEEv
     QSharedPointer<IBluetoothService> (*ServiceLocator_getBluetoothService)(const ServiceLocator *);
     NM_ACT_XSYM(ServiceLocator_getBluetoothService, "_ZNK14ServiceLocator10getServiceI17IBluetoothServiceEEDTcldtcl7declvalIS_EE7resolveIT_EscPS2_LDnEEEv", "could not dlsym ServiceLocator::getService<IBluetoothService>");
 
-    void (*BluetoothService_requestTurnOn)(BluetoothService *);
-    NM_ACT_XSYM(BluetoothService_requestTurnOn, "_ZN16BluetoothService13requestTurnOnEv", "could not dlsym BluetoothService::requestTurnOn");
+    //libnickel 6.0 * _ZNK16BluetoothService2upEv
+    bool (*BluetoothService_up)(const BluetoothService *);
+    NM_ACT_XSYM(BluetoothService_up, "_ZNK16BluetoothService2upEv", "could not dlsym BluetoothService::up");
 
+    //libnickel 6.0 * _ZN16BluetoothService22onUserToggledBluetoothEb
+    void (*BluetoothService_onUserToggledBluetooth)(BluetoothService *, bool);
+    NM_ACT_XSYM(BluetoothService_onUserToggledBluetooth, "_ZN16BluetoothService22onUserToggledBluetoothEb", "could not dlsym BluetoothService::onUserToggledBluetooth");
+
+    //libnickel 6.0 * _ZN16BluetoothService7turnOffEv
     void (*BluetoothService_turnOff)(BluetoothService *);
     NM_ACT_XSYM(BluetoothService_turnOff, "_ZN16BluetoothService7turnOffEv", "could not dlsym BluetoothService::turnOff");
 
     BluetoothManager *btm = BluetoothManager_sharedInstance();
     NM_CHECK(nullptr, btm, "could not get shared bluetooth manager pointer");
 
-    uint isUp = BluetoothManager_up(btm);
+    auto sl = ServiceLocator_sharedInstance();
+    NM_CHECK(nullptr, sl, "could not get ServiceLocator instance");
+    auto bts_sp = ServiceLocator_getBluetoothService(sl.get());
+    NM_CHECK(nullptr, bts_sp, "could not get IBluetoothService instance");
+    auto *bts = reinterpret_cast<BluetoothService *>(bts_sp.data());
+
+    bool isUp = BluetoothService_up(bts);
     if (action & TOGGLE)
         action = (action & ~TOGGLE) | (isUp ? DISABLE : ENABLE);
 
     switch (action) {
         case CHECK:
             return nm_action_result_toast("Bluetooth is %s.", isUp ? "on" : "off");
-        case ENABLE: {
-            auto sl = ServiceLocator_sharedInstance();
-            NM_CHECK(nullptr, sl, "could not get ServiceLocator instance");
-            auto bts = ServiceLocator_getBluetoothService(sl.get());
-            NM_CHECK(nullptr, bts, "could not get IBluetoothService instance");
-            BluetoothService_requestTurnOn(reinterpret_cast<BluetoothService *>(bts.data()));
-            BluetoothManager_scan(btm);
+        case ENABLE:
+            if (!isUp) {
+                // Use onUserToggledBluetooth(true) rather than requestTurnOn():
+                // requestTurnOn() refuses to power on the radio when the user
+                // setting enabledByUser is false. When !up(), onUserToggledBluetooth(true)
+                // persists enabledByUser=true, notifies UI listeners, turns on the
+                // radio, and initiates async scan/reconnect once the adapter is ready.
+                BluetoothService_onUserToggledBluetooth(bts, true);
+            } else {
+                BluetoothManager_scan(btm);
+            }
             return nm_action_result_toast("Bluetooth turned on.");
-        }
-        case DISABLE: {
-            auto sl = ServiceLocator_sharedInstance();
-            NM_CHECK(nullptr, sl, "could not get ServiceLocator instance");
-            auto bts = ServiceLocator_getBluetoothService(sl.get());
-            NM_CHECK(nullptr, bts, "could not get IBluetoothService instance");
+        case DISABLE:
             BluetoothManager_stopScan(btm);
-            BluetoothService_turnOff(reinterpret_cast<BluetoothService *>(bts.data()));
+            if (isUp) {
+                BluetoothService_onUserToggledBluetooth(bts, false);
+            } else {
+                BluetoothService_turnOff(bts);
+            }
             return nm_action_result_toast("Bluetooth turned off.");
-        }
         case SCAN:
             BluetoothManager_scan(btm);
             return nm_action_result_toast("Bluetooth scan initiated.");
