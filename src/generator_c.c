@@ -33,7 +33,8 @@ NM_GENERATOR_(_test) {
     for (size_t i = 0; i < (size_t)(n); i++) {
         items[i] = calloc(1, sizeof(nm_menu_item_t));
         items[i]->action = calloc(1, sizeof(nm_menu_action_t));
-        asprintf(&items[i]->lbl, "Generated %zu", i+1);
+        if (asprintf(&items[i]->lbl, "Generated %zu", i+1) < 0)
+            items[i]->lbl = NULL;
         items[i]->action->act = NM_ACTION(dbg_msg);
         items[i]->action->arg = strdup("Pressed");
         items[i]->action->on_failure = true;
@@ -73,7 +74,8 @@ NM_GENERATOR_(_test_time) {
 
     nm_menu_item_t **items = calloc(1, sizeof(nm_menu_item_t*));
     items[0] = calloc(1, sizeof(nm_menu_item_t));
-    asprintf(&items[0]->lbl, "%d:%02d:%02d", lt.tm_hour, lt.tm_min, lt.tm_sec);
+    if (asprintf(&items[0]->lbl, "%d:%02d:%02d", lt.tm_hour, lt.tm_min, lt.tm_sec) < 0)
+        items[0]->lbl = NULL;
     items[0]->action = calloc(1, sizeof(nm_menu_action_t));
     items[0]->action->act = NM_ACTION(dbg_msg);
     items[0]->action->arg = strdup("It worked!");

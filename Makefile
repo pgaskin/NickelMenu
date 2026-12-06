@@ -1,15 +1,16 @@
+override NH_QT_MAJOR := 6
 include NickelHook/NickelHook.mk
 
-override PKGCONF  += Qt5Widgets
+override PKGCONF  += Qt6Widgets
 override LIBRARY  := src/libnm.so
 override SOURCES  += src/action.c src/action_c.c src/action_cc.cc src/config.c src/generator.c src/generator_c.c src/kfmon.c src/nickelmenu.cc src/util.c
+override QRCS     += res/doc.qrc
 override CFLAGS   += -Wall -Wextra -Werror -fvisibility=hidden
 override CXXFLAGS += -Wall -Wextra -Werror -Wno-missing-field-initializers -isystemlib -fvisibility=hidden -fvisibility-inlines-hidden
-override KOBOROOT += res/doc:$(NM_CONFIG_DIR)/doc
 
 override SKIPCONFIGURE += strip
 strip:
-	$(STRIP) --strip-unneeded src/libnm.so
+	$(STRIP) --strip-unneeded $(LIBRARY)
 .PHONY: strip
 
 ifeq ($(NM_UNINSTALL_CONFIGDIR),1)

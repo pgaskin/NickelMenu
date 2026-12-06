@@ -1,5 +1,6 @@
 #include <QAction>
 #include <QCoreApplication>
+#include <QDir>
 #include <QFile>
 #include <QLayout>
 #include <QMenu>
@@ -82,16 +83,19 @@ void (*MenuTextItem_MenuTextItem)(MenuTextItem*, QWidget* parent, bool checkable
 void (*MenuTextItem_setText)(MenuTextItem*, QString const& text);
 void (*MenuTextItem_registerForTapGestures)(MenuTextItem*);
 
-// Selection menu stuff (14622+).
+// Selection menu stuff (6.0+).
 typedef void SelectionMenuController; // note: items are re-initialized every time the menu is opened
 typedef QWidget SelectionMenuView;
 typedef void WebSearchMixinBase;
-void (*SelectionMenuController_lookupWikipedia)(SelectionMenuController*);
+struct alignas(8) Bookmark { unsigned char opaque[64]; };
+void (*SelectionMenuController_lookupWikipedia)(SelectionMenuController*, QString const&);
+Bookmark (*SelectionMenuController_currentBookmark)(const SelectionMenuController*);
+QString (*Bookmark_getText)(const Bookmark*);
+void (*Bookmark_dtor)(Bookmark*);
 void (*SelectionMenuController_onSearchInBook) (SelectionMenuController*);
-void (*SelectionMenuController_lookupWeb)(SelectionMenuController*); // 14622-18838
-void (*SelectionMenuController_lookupGoogle)(SelectionMenuController*); // 19086+ (replaces lookupWeb, alternative 1)
-void (*SelectionMenuController_lookupBaidu)(SelectionMenuController*); // 19086+ (replaces lookupWeb, alternative 2)
 void (*SelectionMenuController_addMenuItem)(SelectionMenuController*, SelectionMenuView* smv, MenuTextItem* mti, const char *slot); // note: the MenuTextItem is created by SelectionMenuController_createMenuTextItem, with smv as the parent (the first QWidget* argument)
+void (*SelectionMenuController_setupSearchOptions)(SelectionMenuController*, bool);
+SelectionMenuView* (*SelectionMenuController_menuView)(SelectionMenuController*);
 void (*SelectionMenuView_addMenuItem)(SelectionMenuView*, MenuTextItem *mti); // note: this adds the separator and the item (it doesn't connect signals or things like that)
 void (*WebSearchMixinBase_doWikipediaSearch)(WebSearchMixinBase *, QString const& selection, QString const& locale);
 
@@ -115,8 +119,9 @@ static struct nh_hook NickelMenuHook[] = {
     {.sym = "_ZN11MainNavViewC1EP7QWidget", .sym_new = "_nm_menu_hook2", .lib = "libnickel.so.1.0.0", .out = nh_symoutptr(MainNavView_MainNavView), .desc = "bottom nav main menu button injection (15505+)", .optional = true}, //libnickel 4.23.15505 * _ZN11MainNavViewC1EP7QWidget
 
     // selection menu injection
-    {.sym = "_ZN23SelectionMenuController11addMenuItemEP17SelectionMenuViewP12MenuTextItemPKc", .sym_new = "_nm_menu_hook3", .lib = "libnickel.so.1.0.0", .out = nh_symoutptr(SelectionMenuController_addMenuItem),  .desc = "selection menu injection",                     .optional = true}, //libnickel 4.20.14622 * _ZN23SelectionMenuController11addMenuItemEP17SelectionMenuViewP12MenuTextItemPKc
-    {.sym = "_ZN18WebSearchMixinBase17doWikipediaSearchERK7QStringS2_",                         .sym_new = "_nm_menu_hook4", .lib = "libnickel.so.1.0.0", .out = nh_symoutptr(WebSearchMixinBase_doWikipediaSearch), .desc = "selection menu injection (wikipedia handler)", .optional = true}, //libnickel 4.20.14622 * _ZN18WebSearchMixinBase17doWikipediaSearchERK7QStringS2_
+    {.sym = "_ZN23SelectionMenuController11addMenuItemEP17SelectionMenuViewP12MenuTextItemPKc", .sym_new = "_nm_menu_hook3", .lib = "libnickel.so.1.0.0", .out = nh_symoutptr(SelectionMenuController_addMenuItem),        .desc = "selection menu injection",                     .optional = true}, //libnickel 4.20.14622 * _ZN23SelectionMenuController11addMenuItemEP17SelectionMenuViewP12MenuTextItemPKc
+    {.sym = "_ZN18WebSearchMixinBase17doWikipediaSearchERK7QStringS2_",                         .sym_new = "_nm_menu_hook4", .lib = "libnickel.so.1.0.0", .out = nh_symoutptr(WebSearchMixinBase_doWikipediaSearch),       .desc = "selection menu injection (wikipedia handler)", .optional = true}, //libnickel 4.20.14622 * _ZN18WebSearchMixinBase17doWikipediaSearchERK7QStringS2_
+    {.sym = "_ZN23SelectionMenuController18setupSearchOptionsEb",                               .sym_new = "_nm_menu_hook5", .lib = "libnickel.so.1.0.0", .out = nh_symoutptr(SelectionMenuController_setupSearchOptions), .desc = "selection search menu injection (6.0+)",       .optional = true}, //libnickel 4.20.14622 * _ZN23SelectionMenuController18setupSearchOptionsEb
 
     // null
     {0},
@@ -143,12 +148,13 @@ static struct nh_dlsym NickelMenuDlsym[] = {
     {.name = "_ZN12MenuTextItem7setTextERK7QString",                 .out = nh_symoutptr(MenuTextItem_setText),                .desc = "bottom nav main menu button injection (15505+)", .optional = true}, //libnickel 4.23.15505 * _ZN12MenuTextItem7setTextERK7QString
     {.name = "_ZN12MenuTextItem22registerForTapGesturesEv",          .out = nh_symoutptr(MenuTextItem_registerForTapGestures), .desc = "bottom nav main menu button injection (15505+)", .optional = true}, //libnickel 4.23.15505 * _ZN12MenuTextItem22registerForTapGesturesEv
 
-    // selection menu injection (14622+)
-    {.name = "_ZN17SelectionMenuView11addMenuItemEP12MenuTextItem", .out = nh_symoutptr(SelectionMenuView_addMenuItem),           .desc = "selection menu injection (14622+)",        .optional = true}, //libnickel 4.20.14622 * _ZN17SelectionMenuView11addMenuItemEP12MenuTextItem
-    {.name = "_ZN23SelectionMenuController15lookupWikipediaEv",     .out = nh_symoutptr(SelectionMenuController_lookupWikipedia), .desc = "selection menu injection (14622+)",        .optional = true}, //libnickel 4.20.14622 * _ZN23SelectionMenuController15lookupWikipediaEv
-    {.name = "_ZN23SelectionMenuController9lookupWebEv",            .out = nh_symoutptr(SelectionMenuController_lookupWeb),       .desc = "selection menu injection (14622-18838)",   .optional = true}, //libnickel 4.20.14622 4.30.18838 _ZN23SelectionMenuController9lookupWebEv
-    {.name = "_ZN23SelectionMenuController12lookupGoogleEv",        .out = nh_symoutptr(SelectionMenuController_lookupGoogle),    .desc = "selection menu injection (19086+, alt 1)", .optional = true}, //libnickel 4.31.19086 * _ZN23SelectionMenuController12lookupGoogleEv
-    {.name = "_ZN23SelectionMenuController11lookupBaiduEv",         .out = nh_symoutptr(SelectionMenuController_lookupBaidu),     .desc = "selection menu injection (19086+, alt 2)", .optional = true}, //libnickel 4.31.19086 * _ZN23SelectionMenuController11lookupBaiduEv
+    // selection menu injection (6.0+)
+    {.name = "_ZN17SelectionMenuView11addMenuItemEP12MenuTextItem",      .out = nh_symoutptr(SelectionMenuView_addMenuItem),           .desc = "selection menu injection (6.0+)", .optional = true}, //libnickel 4.20.14622 * _ZN17SelectionMenuView11addMenuItemEP12MenuTextItem
+    {.name = "_ZN23SelectionMenuController8menuViewEv",                 .out = nh_symoutptr(SelectionMenuController_menuView),        .desc = "selection menu injection (6.0+)", .optional = true}, //libnickel 6.0 * _ZN23SelectionMenuController8menuViewEv
+    {.name = "_ZN23SelectionMenuController15lookupWikipediaERK7QString", .out = nh_symoutptr(SelectionMenuController_lookupWikipedia), .desc = "selection menu injection (6.0+)", .optional = true}, //libnickel 6.0 * _ZN23SelectionMenuController15lookupWikipediaERK7QString
+    {.name = "_ZNK23SelectionMenuController15currentBookmarkEv",         .out = nh_symoutptr(SelectionMenuController_currentBookmark), .desc = "selection menu injection (6.0+)", .optional = true}, //libnickel 6.0 * _ZNK23SelectionMenuController15currentBookmarkEv
+    {.name = "_ZNK8Bookmark7getTextEv",                                  .out = nh_symoutptr(Bookmark_getText),                        .desc = "selection menu injection (6.0+)", .optional = true}, //libnickel 6.0 * _ZNK8Bookmark7getTextEv
+    {.name = "_ZN8BookmarkD1Ev",                                         .out = nh_symoutptr(Bookmark_dtor),                           .desc = "selection menu injection (6.0+)", .optional = true}, //libnickel 6.0 * _ZN8BookmarkD1Ev
 
     // selection menu injection (parental controls enabled)
     {.name = "_ZN23SelectionMenuController14onSearchInBookEv",     .out = nh_symoutptr(SelectionMenuController_onSearchInBook), .desc = "selection menu injection (14601+, parental controls enabled)", .optional = true}, //libnickel 4.20.14601 * _ZN23SelectionMenuController14onSearchInBookEv
@@ -184,12 +190,50 @@ static void nm_menu_item_do(nm_menu_item_t *it, nm_argtransform_t argtransform, 
 // _nm_menu_inject handles the QMenu::aboutToShow signal and injects menu items.
 static void _nm_menu_inject(void *nmc, QMenu *menu, nm_menu_location_t loc, int at);
 
+extern int qInitResources();
+
+static void nm_provision_doc() {
+    // nm_init() runs from NickelHook's nh_init() constructor before
+    // res/doc.rcc.o's static initializer in .init_array, so register the
+    // embedded resource explicitly here (qRegisterResourceData() deduplicates
+    // the later automatic call).
+    qInitResources();
+    QFile src(QStringLiteral(":/nm/doc"));
+    if (!src.open(QIODevice::ReadOnly)) {
+        NM_LOG("doc: warning: could not open embedded resource :/nm/doc");
+        return;
+    }
+    QByteArray desired = src.readAll();
+
+    QDir().mkpath(QStringLiteral(NM_CONFIG_DIR));
+
+    QFile dst(QStringLiteral(NM_CONFIG_DIR "/doc"));
+    if (dst.exists() && dst.size() == desired.size() && dst.open(QIODevice::ReadOnly)) {
+        QByteArray existing = dst.readAll();
+        dst.close();
+        if (existing == desired)
+            return;
+    }
+
+    if (!dst.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+        NM_LOG("doc: warning: could not write %s/doc: %s", NM_CONFIG_DIR, qPrintable(dst.errorString()));
+        return;
+    }
+    if (dst.write(desired) != desired.size())
+        NM_LOG("doc: warning: short write to %s/doc", NM_CONFIG_DIR);
+    else
+        NM_LOG("doc: provisioned %s/doc (%d bytes)", NM_CONFIG_DIR, static_cast<int>(desired.size()));
+    dst.close();
+}
+
 static int nm_init() {
     #ifdef NM_UNINSTALL_CONFIGDIR
     NM_LOG("feature: NM_UNINSTALL_CONFIGDIR: true");
     #else
     NM_LOG("feature: NM_UNINSTALL_CONFIGDIR: false");
     #endif
+
+    nm_provision_doc();
 
     NM_LOG("updating config");
 
@@ -494,33 +538,43 @@ nm_menu_item_t *_nm_menu_hook4_item(nm_menu_item_t *it) {
     return tmp;
 }
 
-extern "C" __attribute__((visibility("default"))) void _nm_menu_hook3(SelectionMenuController *_this, SelectionMenuView* smv, MenuTextItem* mti, const char *slot) {
-    NM_LOG("hook3: %p %p %p %s", _this, smv, mti, slot);
-    SelectionMenuController_addMenuItem(_this, smv, mti, slot);
+static bool _nm_in_search_options = false;
+static bool _nm_injected_search = false;
 
+static QString _nm_selmenu_text(SelectionMenuController *_this) {
+    // On Kobo OS 6.0, SelectionMenuController stores HighlightDelegate* at +28
+    // and both setupSearchOptions() and onSearchInBook() fetch the active
+    // selection via virtual QString HighlightDelegate::selectedText() (vtable
+    // slot 16 / +0x40). currentBookmark() is null for unhighlighted selections,
+    // so read HighlightDelegate::selectedText() first and fall back to
+    // currentBookmark() if empty.
+    auto *raw = reinterpret_cast<void *const *>(_this);
+    void *delegate = raw[7]; // +28: HighlightDelegate*
+    if (delegate) {
+        void *const *vtable = *reinterpret_cast<void *const *const *>(delegate);
+        if (vtable && vtable[16]) {
+            auto selectedText = reinterpret_cast<QString (*)(void *)>(vtable[16]); // +0x40
+            QString text = selectedText(delegate);
+            if (!text.isEmpty())
+                return text;
+        }
+    }
+    if (SelectionMenuController_currentBookmark && Bookmark_getText && Bookmark_dtor) {
+        Bookmark bm = SelectionMenuController_currentBookmark(_this);
+        QString text = Bookmark_getText(&bm);
+        Bookmark_dtor(&bm);
+        return text;
+    }
+    return QString();
+}
+
+static void _nm_selmenu_inject(SelectionMenuController *_this, SelectionMenuView *smv, nm_menu_location_t loc) {
     // don't list the search in book one (for parental controls) here so we don't mask bugs in this logic
-    if (!SelectionMenuView_addMenuItem || !SelectionMenuController_lookupWikipedia || !(SelectionMenuController_lookupWeb || (SelectionMenuController_lookupGoogle && SelectionMenuController_lookupBaidu))) {
+    if (!SelectionMenuView_addMenuItem || !SelectionMenuController_lookupWikipedia || !SelectionMenuController_currentBookmark || !Bookmark_getText || !Bookmark_dtor) {
         NM_LOG("could not find required SelectionMenuView and SelectionMenuController symbols for adding selection menu items");
         ConfirmationDialogFactory_showOKDialog(QLatin1String("NickelMenu"), QLatin1String("Could not find required SelectionMenuView and SelectionMenuController symbols for adding selection menu items (this is a bug)."));
         return;
     }
-
-    // this is important for another reason other than positioning: it only displays if Volume::canSearch()
-    nm_menu_location_t loc;
-    if (!strcmp(slot, "1showSearchOptions()")) //libnickel 4.20.14622 * _ZN23SelectionMenuController17showSearchOptionsEv
-        loc = NM_MENU_LOCATION(selection);
-    else if (!strcmp(slot, "1onSearchInBook()")) //libnickel 4.20.14601 * _ZN23SelectionMenuController14onSearchInBookEv
-        loc = NM_MENU_LOCATION(selection); // this one is shown instead if parental controls are enabled
-    else if (!strcmp(slot, "2lookupWeb()")) //libnickel 4.20.14622 4.30.18838 _ZN23SelectionMenuController9lookupWebEv
-        loc = NM_MENU_LOCATION(selection_search);
-    else if (!strcmp(slot, "2lookupGoogle()")) //libnickel 4.31.19086 * _ZN23SelectionMenuController12lookupGoogleEv
-        loc = NM_MENU_LOCATION(selection_search);
-    else if (!strcmp(slot, "2lookupBaidu()")) //libnickel 4.31.19086 * _ZN23SelectionMenuController11lookupBaiduEv
-        loc = NM_MENU_LOCATION(selection_search);
-    else
-        return;
-
-    NM_LOG("Found search item, injecting menu items after it.");
 
     NM_LOG("checking for config updates");
     int rev = nm_global_config_update();
@@ -547,7 +601,7 @@ extern "C" __attribute__((visibility("default"))) void _nm_menu_hook3(SelectionM
         // based on _ZN23SelectionMenuController18createMenuTextItemEP7QWidgetRK7QString
 
         MenuTextItem *mti = reinterpret_cast<MenuTextItem*>(calloc(1, 256)); // about 3x larger than the 15505 size (92)
-        if (!it) {
+        if (!mti) {
             NM_LOG("failed to allocate memory for config item");
             return;
         }
@@ -569,10 +623,63 @@ extern "C" __attribute__((visibility("default"))) void _nm_menu_hook3(SelectionM
             NM_LOG("item '%s' pressed...", it->lbl);
             _nm_menu_hook4_item(it); // this is safe since it is a pointer captured by value
             NM_LOG("triggering lookupWikipedia() slot");
-            SelectionMenuController_lookupWikipedia(_this);
+            QString text = _nm_selmenu_text(_this);
+            SelectionMenuController_lookupWikipedia(_this, text);
         });
 
         SelectionMenuView_addMenuItem(smv, mti);
+    }
+}
+
+extern "C" __attribute__((visibility("default"))) void _nm_menu_hook3(SelectionMenuController *_this, SelectionMenuView* smv, MenuTextItem* mti, const char *slot) {
+    NM_LOG("hook3: %p %p %p %s", _this, smv, mti, slot);
+    SelectionMenuController_addMenuItem(_this, smv, mti, slot);
+
+    // this is important for another reason other than positioning: it only displays if Volume::canSearch()
+    nm_menu_location_t loc;
+    if (!strcmp(slot, "1showSearchOptions()")) //libnickel 4.20.14622 * _ZN23SelectionMenuController17showSearchOptionsEv
+        loc = NM_MENU_LOCATION(selection);
+    else if (!_nm_in_search_options && !strcmp(slot, "1onSearchInBook()")) //libnickel 4.20.14601 * _ZN23SelectionMenuController14onSearchInBookEv
+        loc = NM_MENU_LOCATION(selection); // this one is shown in the main selection menu instead if parental controls are enabled
+    else if (!strcmp(slot, "2lookupWeb()")) //libnickel 4.20.14622 4.30.18838 _ZN23SelectionMenuController9lookupWebEv
+        loc = NM_MENU_LOCATION(selection_search);
+    else if (!strcmp(slot, "2lookupGoogle()")) //libnickel 4.31.19086 4.99 _ZN23SelectionMenuController12lookupGoogleEv
+        loc = NM_MENU_LOCATION(selection_search);
+    else if (!strcmp(slot, "2lookupBaidu()")) //libnickel 4.31.19086 4.99 _ZN23SelectionMenuController11lookupBaiduEv
+        loc = NM_MENU_LOCATION(selection_search);
+    else
+        return;
+
+    if (loc == NM_MENU_LOCATION(selection_search))
+        _nm_injected_search = true;
+
+    NM_LOG("Found search item, injecting menu items after it.");
+    _nm_selmenu_inject(_this, smv, loc);
+}
+
+extern "C" __attribute__((visibility("default"))) void _nm_menu_hook5(SelectionMenuController *_this, bool showBack) {
+    NM_LOG("hook5: %p %d", _this, showBack);
+    _nm_in_search_options = true;
+    _nm_injected_search = false;
+    SelectionMenuController_setupSearchOptions(_this, showBack);
+    _nm_in_search_options = false;
+
+    // On Kobo OS 6.0 (Qt 6), setupSearchOptions connects Wikipedia/Google/Baidu
+    // via lambdas directly to SelectionMenuView::addMenuItem, bypassing
+    // SelectionMenuController::addMenuItem(..., const char *slot). Inject
+    // selection_search items here if hook3 didn't already inject them.
+    if (!_nm_injected_search) {
+        if (!SelectionMenuController_menuView) {
+            NM_LOG("hook5: SelectionMenuController::menuView symbol not available, skipping selection_search injection");
+            return;
+        }
+        SelectionMenuView *smv = SelectionMenuController_menuView(_this);
+        if (!smv) {
+            NM_LOG("hook5: SelectionMenuController::menuView returned null");
+            return;
+        }
+        NM_LOG("hook5: injecting selection_search items after setupSearchOptions");
+        _nm_selmenu_inject(_this, smv, NM_MENU_LOCATION(selection_search));
     }
 }
 
@@ -586,7 +693,7 @@ char *_nm_selmenu_argtransform(void *data, const char *arg) {
     QString src = QString::fromUtf8(arg), res;
     QRegularExpression re = QRegularExpression("\\{([1])\\|([aAfnsSuwx]*)\\|([\"$%]*)\\}");
 
-    for (QStringRef x = src.midRef(0); x.length() > 0;) {
+    for (QStringView x(src); x.length() > 0;) {
         QRegularExpressionMatch m = re.match(x.toString());
 
         if (!m.hasMatch()) {
@@ -598,27 +705,27 @@ char *_nm_selmenu_argtransform(void *data, const char *arg) {
         QString tmp;
 
         for (int k = 0; k < m.capturedLength(1); k++) {
-            switch (m.capturedRef(1).at(k).toLatin1()) {
+            switch (m.capturedView(1).at(k).toLatin1()) {
             case '1': tmp = d->selection; break;
             }
         }
 
         for (int k = 0; k < m.capturedLength(2); k++) {
-            switch (m.capturedRef(2).at(k).toLatin1()) {
+            switch (m.capturedView(2).at(k).toLatin1()) {
             case 'a': tmp = tmp.toLower(); break;
             case 'A': tmp = tmp.toUpper(); break;
             case 'f': tmp = tmp.split(QRegularExpression("\\s")).first(); break;
             case 'n': tmp = tmp.remove(QRegularExpression("[^0-9a-zA-Z]")); break;
             case 's': tmp = tmp.trimmed(); break;
             case 'S': tmp = tmp.simplified(); break;
-            case 'u': if (tmp.length() == 0) { nm_err_set("argtransform: empty substitution result for %s", qPrintable(m.capturedRef(0).toString())); return NULL; }; break;
+            case 'u': if (tmp.length() == 0) { nm_err_set("argtransform: empty substitution result for %s", qPrintable(m.capturedView(0).toString())); return NULL; }; break;
             case 'w': tmp = tmp.remove(QRegularExpression("\\s")); break;
             case 'x': tmp = tmp.replace(QRegularExpression("\\s"), "_"); break;
             }
         }
 
         for (int k = 0; k < m.capturedLength(3); k++) {
-            switch (m.capturedRef(3).at(k).toLatin1()) {
+            switch (m.capturedView(3).at(k).toLatin1()) {
             case '"':
                 tmp = tmp
                     .replace("\"", "\\\"")
